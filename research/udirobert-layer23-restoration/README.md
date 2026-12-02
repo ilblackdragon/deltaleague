@@ -40,7 +40,7 @@ SHA-256 is `84b498fb204f1accaecf9c91894993877f6dcf232e75a3af0c2f0d8e0c3ea52e`
 | --- | ---: | ---: |
 | s3lite | 48.50% | 54.90% |
 | s3d | 49.80% | 53.40% |
-| s3d with layer 23 restored | Pending official evaluation | Pending official evaluation |
+| s3d with layer 23 restored | 50.09% | 51.50% |
 
 The participant selected the follow-up and approved submission. The coding
 agent implemented and verified the edit using the two published checkpoints,
@@ -50,11 +50,15 @@ replacement logic, and the real patch built and passed `delta validate` on
 Qualia CPU. On an A100, vLLM loaded the weights but did not finish startup in
 the smoke-test window. A second attempt hit a Qualia filesystem error when
 unpacking the pinned serving image. Neither attempt produced a local benchmark
-score. The first official result will test the hypothesis, not establish a
-replicated effect.
+score. The official run completed Dec 2 at 16:29 UTC and placed 36th at the
+status check. Relative to s3d, the candidate gained 0.29 percentage points on
+public validation but lost 1.90 points on the private leaderboard. It did not
+recover the private score in this run. This is a single official result, not a
+replicated effect or evidence that the layer has no influence.
 
 ## Submission
 
 [Delta League submission 903ca5f0-dee4-443e-a5a3-8986c74b62a3](https://deltaleague.ai/submissions/903ca5f0-dee4-443e-a5a3-8986c74b62a3/)
 was accepted for verification on Dec 2, 2026. No official score was available
 at submission time.
+Delta League assigned model version `6da1892e-d684-4740-8679-7a6735db06ef`.
