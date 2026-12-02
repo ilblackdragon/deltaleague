@@ -55,4 +55,6 @@ replicated effect.
 
 ## Submission
 
-Pending. This record will be updated with the official submission ID and results.
+[Delta League submission 903ca5f0-dee4-443e-a5a3-8986c74b62a3](https://deltaleague.ai/submissions/903ca5f0-dee4-443e-a5a3-8986c74b62a3/)
+was accepted for verification on Dec 2, 2026. No official score was available
+at submission time.
