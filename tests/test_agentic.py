@@ -126,3 +126,70 @@ def test_private_suite_track_reports_a_trusted_pass(monkeypatch):
         unanswered = {**{k: v for k, v in task().items() if k != 'answer'}, 'track': 'agentic'}
         evaluate([unanswered],
                  endpoint='u', generation=GENERATION, seed=1, root=None, tokenizer=None, harbor_root=None, image=None)
+
+
+class Truncated(Reply):
+    """A turn that ran out of tokens mid-thought: no </think>, finish_reason length."""
+    def __init__(self, thought, tokens):
+        super().__init__(body={'choices': [{'message': {'content': thought}, 'finish_reason': 'length'}],
+                               'usage': {'completion_tokens': tokens, 'prompt_tokens': 50}})
+
+
+class Continued(Reply):
+    """A continuation of a prefilled reply: vLLM returns only the generated text."""
+    def __init__(self, text, tokens=12):
+        super().__init__(body={'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}],
+                               'usage': {'completion_tokens': tokens, 'prompt_tokens': 900}})
+
+
+def forced_task(**budget):
+    t = task()
+    t['budget'].update({'max_tokens_per_turn': 500, 'max_generated_tokens': 500, **budget})
+    return t
+
+
+def test_budget_forcing_resumes_the_unfinished_thought_and_grades_the_answer():
+    read = json.dumps({'tool': 'read', 'arguments': {'ref': 'entry'}})
+    post, sent = scripted(Reply(read, tokens=100), Truncated('rows are 3 and 4 so', 400), Continued('{"total": 7}}'))
+    row, evidence = agentic.run_episode(forced_task(forced_answer_tokens=64), endpoint='u', generation=GENERATION, seed=5, post=post)
+    assert row['outcome'] == 'forced_answer' and row['passed'] and row['reason'] == 'passed'
+    assert row['completion_tokens'] == 500 and row['forced_tokens'] == 12
+    forced = sent[2]
+    assert forced['continue_final_message'] and not forced['add_generation_prompt'] and forced['max_tokens'] == 64
+    assert forced['chat_template_kwargs'] == {'enable_thinking': True} and forced['seed'] == 5
+    # The truncated reply and its protocol error are replaced by the resumed turn.
+    assert forced['messages'][:-1] == sent[1]['messages']
+    assert forced['messages'][-1] == {'role': 'assistant', 'content': agentic.FORCE_PREFIX,
+                                      'reasoning': 'rows are 3 and 4 so\n\n' + agentic.FORCE_THINKING}
+    assert evidence['turns'][-1]['forced'] and evidence['final'] == {'total': 7}
+
+
+def test_requests_before_the_forced_turn_are_unchanged_so_they_replay_from_cache():
+    read = json.dumps({'tool': 'read', 'arguments': {'ref': 'entry'}})
+    replies = (Reply(read, tokens=100), Truncated('thinking', 400))
+    post, plain = scripted(*replies)
+    row, _ = agentic.run_episode(forced_task(), endpoint='u', generation=GENERATION, seed=5, post=post)
+    assert row['outcome'] == 'generation_limit' and not row['passed'] and 'forced_tokens' not in row
+    post, forced = scripted(*replies, Continued('{"total": 6}}'))
+    row, _ = agentic.run_episode(forced_task(forced_answer_tokens=64), endpoint='u', generation=GENERATION, seed=5, post=post)
+    assert forced[:2] == plain and row['outcome'] == 'forced_answer' and row['reason'] == 'wrong_answer'
+
+
+def test_budget_spent_by_a_completed_turn_opens_a_new_forced_turn():
+    read = json.dumps({'tool': 'read', 'arguments': {'ref': 'entry'}})
+    post, sent = scripted(Reply(read, tokens=500), Continued('{"total": 7}}'))
+    row, _ = agentic.run_episode(forced_task(forced_answer_tokens=64), endpoint='u', generation=GENERATION, seed=5, post=post)
+    assert row['passed'] and sent[1]['messages'][:-1] == sent[0]['messages'] + [
+        {'role': 'assistant', 'content': read}, sent[1]['messages'][3]]
+    assert sent[1]['messages'][-1]['reasoning'] == agentic.FORCE_THINKING
+
+
+def test_an_unparseable_forced_answer_stays_a_budget_failure():
+    post, _ = scripted(Truncated('hmm', 500), Continued('not json'))
+    row, _ = agentic.run_episode(forced_task(forced_answer_tokens=64), endpoint='u', generation=GENERATION, seed=5, post=post)
+    assert row['outcome'] == 'generation_limit' and row['reason'] == 'generation_limit' and not row['passed']
+
+
+def test_forced_answer_tokens_must_be_positive():
+    with pytest.raises(ValueError, match='forced_answer_tokens'):
+        agentic.validate_task(forced_task(forced_answer_tokens=0))
